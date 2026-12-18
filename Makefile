@@ -1,4 +1,8 @@
+ifeq ($(OS),Windows_NT)
+SHELL := $(subst \,/,$(or $(ProgramW6432),$(ProgramFiles)))/Git/bin/bash.exe
+else
 SHELL := /bin/bash
+endif
 
 .PHONY: build up down logs restart shell health clean dev dev-backend dev-frontend lint test
 
