@@ -19,6 +19,7 @@ from app.routers.generations import (  # noqa: E402
     _build_history_item,
     _build_prompt_excerpt,
     _build_public_image_url,
+    _build_response,
     _decode_cursor,
     _encode_cursor,
 )
@@ -145,6 +146,13 @@ def test_build_detail_response_succeeded_has_download_filename():
     assert detail.download_filename is not None
     assert detail.download_filename.endswith(".png")
     assert detail.provider_request_id == "req_abc"
+
+
+@pytest.mark.parametrize("build_response", [_build_response, _build_detail_response])
+def test_generation_response_preserves_arabic_download_filename(build_response):
+    response = build_response(_sample_row(), "مَقْهَى الصباح!")
+    body = json.loads(response.model_dump_json())
+    assert body["download_filename"] == "مَقْهَى-الصباح-instagram_post-20260607-123015.png"
 
 
 def test_build_detail_response_failed_has_no_download():
