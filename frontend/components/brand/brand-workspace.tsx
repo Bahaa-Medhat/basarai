@@ -26,8 +26,8 @@ function relativeLuminance(c: string): number {
 }
 
 /**
- * Readable text color for a solid `--brand` fill: whichever of white or ink
- * has the higher WCAG contrast ratio against it.
+ * Choose the higher-contrast color for a solid `--brand` fill. Use black
+ * when neither white nor ink reaches the WCAG minimum of 4.5:1.
  */
 export function onBrandTextColor(hex: string): string {
   const c = normalizeHex(hex)
@@ -35,6 +35,7 @@ export function onBrandTextColor(hex: string): string {
   const brand = relativeLuminance(c)
   const onLight = 1.05 / (brand + 0.05)
   const onDark = (brand + 0.05) / (relativeLuminance(ON_BRAND_DARK.slice(1)) + 0.05)
+  if (Math.max(onLight, onDark) < 4.5) return '#000000'
   return onDark > onLight ? ON_BRAND_DARK : ON_BRAND_LIGHT
 }
 
