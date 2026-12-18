@@ -21,6 +21,8 @@ describe('onBrandTextColor', () => {
     ['light amber', '#FBBF24'],
     ['orange', '#F97316'],
     ['deep orange', '#EA580C'],
+    ['burnt orange', '#D45100'],
+    ['yellow', '#EAB308'],
     ['green', '#22C55E'],
     ['deep green', '#16A34A'],
     ['emerald', '#10B981'],
@@ -29,5 +31,27 @@ describe('onBrandTextColor', () => {
     ['black', '#000000'],
   ])('text on %s (%s) reaches 4.5:1', (_name, brand) => {
     expect(contrastRatio(onBrandTextColor(brand), brand)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('chooses darker text with at least 4.5:1 contrast across light RGB colors', () => {
+    const channels = '0123456789ABCDEF'.split('').map((digit) => digit.repeat(2))
+    const failures: string[] = []
+
+    for (const red of channels) {
+      for (const green of channels) {
+        for (const blue of channels) {
+          const background = `#${red}${green}${blue}`
+          if (contrastRatio('#FFFFFF', background) >= 4.5) continue
+
+          const text = onBrandTextColor(background)
+          const ratio = contrastRatio(text, background)
+          if (relativeLuminance(text) >= relativeLuminance(background) || ratio < 4.5) {
+            failures.push(`${background} with ${text} (${ratio.toFixed(3)}:1)`)
+          }
+        }
+      }
+    }
+
+    expect(failures).toEqual([])
   })
 })
