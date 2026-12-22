@@ -85,4 +85,18 @@ Supabase deprecated legacy key names. This project uses the NEW naming:
 - CodeRabbit is configured for PR reviews — expect automated review comments on PRs
 - Address CodeRabbit feedback in dedicated fix commits (e.g., `fix: address CodeRabbit review feedback`)
 
+## Agent skills
+
+### Issue tracker
+
+Track issues in GitHub Issues for Bahaa-Medhat/basarai. See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Use the five default triage labels. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Use a single-context layout with a root glossary and shared ADRs. See `docs/agents/domain.md`.
+
 <!-- MANUAL ADDITIONS END -->
