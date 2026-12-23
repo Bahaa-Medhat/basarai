@@ -3,9 +3,10 @@ import json
 import re
 import time
 from base64 import urlsafe_b64encode
+from datetime import datetime, timezone
 from hashlib import sha256
 from urllib.parse import parse_qsl, urlencode, urlsplit
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import jwt
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
@@ -400,3 +401,30 @@ def register_tool(name, scope, description, input_schema, handler):
         handler,
     )
     return lambda: registry.pop(name, None)
+
+
+@router.get("/me/agent-connections")
+def list_agent_connections(user=Depends(get_current_user)):
+    return (
+        get_service_client()
+        .table("agent_connections")
+        .select("id, client_name, scopes, created_at")
+        .eq("user_id", user.id)
+        .is_("revoked_at", "null")
+        .execute()
+        .data
+    )
+
+
+@router.delete("/me/agent-connections/{connection_id}", status_code=204)
+def revoke_agent_connection(connection_id: UUID, user=Depends(get_current_user)):
+    # A missing, foreign or already revoked connection is the same no-op.
+    (
+        get_service_client()
+        .table("agent_connections")
+        .update({"revoked_at": datetime.now(timezone.utc).isoformat()})
+        .eq("user_id", user.id)
+        .eq("id", str(connection_id))
+        .is_("revoked_at", "null")
+        .execute()
+    )
