@@ -19,6 +19,11 @@ from app.config import settings
 from app.core.auth import get_current_user
 from app.core.supabase import get_service_client
 
+class ToolContent(BaseModel):
+    data: dict
+    blocks: list[dict]
+
+
 router = APIRouter()
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
 SCOPES = ["read", "modify", "generate"]
@@ -150,12 +155,17 @@ async def mcp(request: Request):
             value = await run_in_threadpool(handler, user_id, connection_id, args)
             if inspect.isawaitable(value):
                 value = await value
+            blocks = []
+            if isinstance(value, ToolContent):
+                blocks = value.blocks
+                value = value.data
             payload = jsonable_encoder(value)
             result = {
                 "content": [
                     {"type": "text", "text": json.dumps(payload, allow_nan=False)}
                 ]
             }
+            result["content"].extend(blocks)
             if isinstance(payload, dict):
                 result["structuredContent"] = payload
         except Exception:
