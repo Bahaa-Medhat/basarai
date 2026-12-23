@@ -120,11 +120,9 @@ def connections(monkeypatch):
     return rows
 
 
-def approve(flow):
+def approve(flow, scope="generate"):
     params, ticket = flow
-    response = client.post(
-        "/oauth/consent", json=dict(ticket=ticket, scopes=["generate"])
-    )
+    response = client.post("/oauth/consent", json=dict(ticket=ticket, scopes=[scope]))
     query = parse_qs(urlsplit(response.json()["redirect"]).query)
     return dict(
         grant_type="authorization_code",
@@ -241,3 +239,153 @@ def test_streamable_http_rejects_unknown_protocol_before_dispatch(bearer, reques
     )
     assert response.status_code == 400
     assert not calls
+
+
+FIRST = "10000000-0000-4000-8000-000000000001"
+SECOND = "10000000-0000-4000-8000-000000000002"
+FOREIGN = "10000000-0000-4000-8000-000000000003"
+STAMP = "2026-01-01T00:00:00+00:00"
+
+
+@pytest.fixture
+def reader(flow, connections, monkeypatch):
+    import socket
+
+    from app.core import supabase
+
+    connect = socket.socket.connect
+
+    def reject_network(sock, address):
+        # Windows asyncio uses loopback sockets for its event loop.
+        if address[0] in {"127.0.0.1", "::1"}:
+            return connect(sock, address)
+        pytest.fail("Brand reads must not contact providers or external services")
+
+    monkeypatch.setattr(socket.socket, "connect", reject_network)
+
+    token = client.post("/oauth/token", data=approve(flow, "read")).json()[
+        "access_token"
+    ]
+    base = dict(
+        name="Atlas",
+        owner_user_id="owner",
+        created_at=STAMP,
+        updated_at=STAMP,
+        logo_path=None,
+        brand_kits=None,
+    )
+    rows = [
+        dict(
+            base,
+            id=FIRST,
+            logo_path="private/logo.png",
+            brand_kits=dict(
+                status="complete",
+                summary="Outdoor gear",
+                tone="friendly",
+                audience="Hikers",
+                colors=["#123456"],
+                tagline="Go",
+                avoid_words="cheap",
+                updated_at=STAMP,
+            ),
+        ),
+        dict(base, id=SECOND, name="Atlas Studio"),
+        dict(base, id=FOREIGN, owner_user_id="other"),
+    ]
+
+    class Brands:
+        def select(self, fields):
+            self.matches = rows
+            return self
+
+        def eq(self, key, value):
+            self.matches = [row for row in self.matches if row[key] == value]
+            return self
+
+        def execute(self):
+            return SimpleNamespace(data=self.matches)
+
+    monkeypatch.setattr(
+        supabase,
+        "get_service_client",
+        lambda: SimpleNamespace(table={"brands": Brands()}.__getitem__),
+    )
+    return token, rows
+
+
+def read_tool(reader, name, **arguments):
+    response = rpc(reader[0], "tools/call", dict(name=name, arguments=arguments))
+    assert "private/logo.png" not in response.text
+    assert reader[0] not in response.text
+    assert settings.MCP_SIGNING_KEY not in response.text
+    assert "owner_user_id" not in response.text
+    return response.json()["result"]["structuredContent"]
+
+
+def test_reader_can_distinguish_similarly_named_owned_brands(reader):
+    brands = read_tool(reader, "list_brands")["brands"]
+    assert {(b["id"], b["name"], b["summary"], b["has_logo"]) for b in brands} == {
+        (FIRST, "Atlas", "Outdoor gear", True),
+        (SECOND, "Atlas Studio", None, False),
+    }
+
+
+def test_brand_reflects_web_rename_and_logo_removal(reader):
+    before = read_tool(reader, "get_brand", brand_id=FIRST)
+    assert before["has_logo"] and before["revision"] == STAMP
+    reader[1][0].update(
+        name="Atlas Outdoors", logo_path=None, updated_at="2026-02-01T00:00:00+00:00"
+    )
+    after = read_tool(reader, "get_brand", brand_id=FIRST)
+    assert after["id"] == FIRST and after["name"] == "Atlas Outdoors"
+    assert not after["has_logo"] and after["revision"] != before["revision"]
+
+
+def test_brand_kit_reports_saved_guidelines_and_web_revision(reader):
+    kit = read_tool(reader, "get_brand_kit", brand_id=FIRST)
+    assert kit["revision"] == STAMP and kit["status"] == "complete"
+    assert kit["answers"] == dict(
+        tagline="Go",
+        tone="friendly",
+        audience="Hikers",
+        colors=["#123456"],
+        avoid_words="cheap",
+    )
+    reader[1][0]["brand_kits"].update(
+        tone="formal", updated_at="2026-03-01T00:00:00+00:00"
+    )
+    edited = read_tool(reader, "get_brand_kit", brand_id=FIRST)
+    assert edited["answers"]["tone"] == "formal"
+    assert edited["revision"] != kit["revision"]
+
+
+def test_owned_brand_without_kit_is_explicitly_absent(reader):
+    assert read_tool(reader, "get_brand_kit", brand_id=SECOND) == {
+        "brand_id": SECOND,
+        "status": "absent",
+        "revision": None,
+    }
+
+
+@pytest.mark.parametrize("name", ["get_brand", "get_brand_kit"])
+def test_foreign_brand_is_indistinguishable_from_missing(reader, name):
+    missing = read_tool(reader, name, brand_id="10000000-0000-4000-8000-000000000004")
+    assert missing == {"error": "BRAND_NOT_FOUND"}
+    assert read_tool(reader, name, brand_id=FOREIGN) == missing
+
+
+@pytest.mark.parametrize("name", ["list_brands", "get_brand", "get_brand_kit"])
+def test_generate_without_read_cannot_discover_or_call_brand_reads(bearer, name):
+    tools = rpc(bearer, "tools/list").json()["result"]["tools"]
+    assert name not in {tool["name"] for tool in tools}
+    arguments = {} if name == "list_brands" else {"brand_id": FIRST}
+    denied = rpc(bearer, "tools/call", dict(name=name, arguments=arguments))
+    assert "permissions" in denied.json()["error"]["message"]
+
+
+def test_read_grant_discovers_brand_tools(reader):
+    tools = rpc(reader[0], "tools/list").json()["result"]["tools"]
+    assert {"list_brands", "get_brand", "get_brand_kit"} <= {
+        tool["name"] for tool in tools
+    }
