@@ -1,5 +1,3 @@
-> Historical reference for existing feature plans. This document no longer governs development.
-
 <!--
 SYNC IMPACT REPORT
 ==================

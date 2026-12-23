@@ -1,6 +1,6 @@
 # Issue tracker: GitHub
 
-Track issues in GitHub Issues for Bahaa-Medhat/basarai. Use the `gh` CLI for all operations.
+Track issues in GitHub Issues for Bahaa-Medhat/basarai. Keep Spec Kit feature specifications under `specs/<feature-id>/`. Use the `gh` CLI for all operations.
 
 ## Conventions
 
