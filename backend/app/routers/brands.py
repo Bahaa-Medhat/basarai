@@ -1,10 +1,7 @@
-import io
 import logging
-from urllib.parse import urlencode
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from PIL import Image
 from postgrest.exceptions import APIError
 
 from app.config import settings
@@ -18,6 +15,12 @@ from app.models.brand import (
     DeleteBrandRequest,
     LogoUploadResponse,
     UpdateBrandRequest,
+)
+from app.services.logos import (
+    LogoError,
+    build_logo_url as _build_logo_url,
+    logo_storage_path,
+    process_logo,
 )
 
 logger = logging.getLogger(__name__)
@@ -45,15 +48,6 @@ def _get_brand_or_404(brand_id: UUID, user_id: str) -> dict:
     if result is None or result.data is None:
         raise _error_response(404, "BRAND_NOT_FOUND", "Brand not found")
     return result.data
-
-
-def _build_logo_url(logo_path: str | None, updated_at: str | None = None) -> str | None:
-    if logo_path is None:
-        return None
-    logo_url = f"{settings.SUPABASE_URL}/storage/v1/object/public/{settings.STORAGE_BUCKET}/{logo_path}"
-    if updated_at:
-        return f"{logo_url}?{urlencode({'v': updated_at})}"
-    return logo_url
 
 
 def _get_kit_status(brand_id: str) -> str:
@@ -237,29 +231,12 @@ async def upload_logo(
     brand = _get_brand_or_404(brand_id, current_user.id)
 
     file_bytes = await file.read()
-    if len(file_bytes) > 5 * 1024 * 1024:
-        raise _error_response(400, "VALIDATION_ERROR", "File size exceeds 5 MB limit")
-
     try:
-        img = Image.open(io.BytesIO(file_bytes))
-        img.thumbnail((512, 512))
-    except Exception as e:
-        logger.warning(f"Image processing failed: {e}")
-        raise _error_response(400, "VALIDATION_ERROR", "Invalid or corrupted image file") from e
+        resized_bytes, ext, mime_type = process_logo(file_bytes)
+    except LogoError as e:
+        raise _error_response(400, e.code, e.message) from e
 
-    # Validate actual image format (don't trust client content_type)
-    allowed_formats = {"PNG": ("png", "image/png"), "JPEG": ("jpg", "image/jpeg"), "WEBP": ("webp", "image/webp")}
-    if img.format not in allowed_formats:
-        raise _error_response(
-            400, "INVALID_FILE_TYPE", "Only PNG, JPG, and WebP images are accepted"
-        )
-    ext, mime_type = allowed_formats[img.format]
-
-    output = io.BytesIO()
-    img.save(output, format=img.format)
-    resized_bytes = output.getvalue()
-
-    storage_path = f"brands/{brand_id}/logo.{ext}"
+    storage_path = logo_storage_path(brand_id, ext)
 
     client = get_service_client()
     old_logo_path = brand.get("logo_path")
