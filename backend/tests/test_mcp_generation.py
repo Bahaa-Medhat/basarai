@@ -1364,9 +1364,14 @@ def test_ramadan_campaign_respects_two_slots_and_replays_saved_work(env, provide
     assert first["generation_id"] != second["generation_id"]
     history = get_web_history()
     assert history.status_code == 200
+    items = history.json()["items"]
+    assert {item["id"]: item["status"] for item in items} == {
+        first["generation_id"]: "succeeded",
+        second["generation_id"]: "failed" if provider_fails else "succeeded",
+    }
     saved_images = {
         item["id"]: item["image_url"]
-        for item in history.json()["items"]
+        for item in items
         if item["status"] == "succeeded"
     }
     assert saved_images == {
