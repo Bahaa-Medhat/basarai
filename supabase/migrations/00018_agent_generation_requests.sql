@@ -76,14 +76,17 @@ begin
            or v_existing.fingerprint <> p_fingerprint then
             return jsonb_build_object('status', 'conflict');
         end if;
-        select * into v_generation
-        from public.generations
-        where id = v_existing.generation_id;
-        return jsonb_build_object(
-            'status', 'replay',
-            'request', to_jsonb(v_existing),
-            'generation', to_jsonb(v_generation)
-        );
+        if v_existing.state <> 'pending'
+           or v_existing.updated_at >= p_now - interval '150 seconds' then
+            select * into v_generation
+            from public.generations
+            where id = v_existing.generation_id;
+            return jsonb_build_object(
+                'status', 'replay',
+                'request', to_jsonb(v_existing),
+                'generation', to_jsonb(v_generation)
+            );
+        end if;
     end if;
 
     v_today := (p_now at time zone 'UTC')::date;
@@ -121,6 +124,11 @@ begin
         else 0
     end;
 
+    -- Credit the old reservation only if it was counted in today's usage.
+    if v_existing.usage_date = v_today then
+        v_used := greatest(0, v_used - 1);
+    end if;
+
     if v_used >= v_allowance.daily_limit then
         return jsonb_build_object(
             'status', 'exhausted',
@@ -137,6 +145,14 @@ begin
     update public.agent_allowances
     set usage_date = v_today, used = v_used
     where user_id = p_user_id;
+
+    -- Replace the reservation ID so the interrupted worker cannot dispatch
+    -- or release the new attempt if it resumes.
+    if v_existing.id is not null then
+        delete from public.agent_generation_requests where id = v_existing.id;
+        delete from public.generations
+        where id = v_existing.generation_id and status = 'pending';
+    end if;
 
     insert into public.generations (
         brand_id, prompt, provider, model, platform_preset, width, height,
@@ -174,6 +190,7 @@ create or replace function public.mark_agent_generation_dispatched(
     p_user_id text,
     p_connection_id uuid,
     p_request_id text,
+    p_reservation_id uuid,
     p_now timestamptz
 ) returns boolean
 language plpgsql
@@ -190,6 +207,7 @@ begin
     where user_id = p_user_id
       and connection_id = p_connection_id
       and request_id = p_request_id
+      and id = p_reservation_id
       and state = 'pending';
 
     if not found then
@@ -211,7 +229,8 @@ $$;
 create or replace function public.release_agent_generation(
     p_user_id text,
     p_connection_id uuid,
-    p_request_id text
+    p_request_id text,
+    p_reservation_id uuid
 ) returns boolean
 language plpgsql
 security definer
@@ -227,6 +246,7 @@ begin
     where user_id = p_user_id
       and connection_id = p_connection_id
       and request_id = p_request_id
+      and id = p_reservation_id
       and state = 'pending';
 
     if not found then
@@ -251,18 +271,18 @@ revoke all on function public.reserve_agent_generation(
     text, uuid, text, text, uuid, text, text, text, text, integer, integer, text, timestamptz
 ) from public, anon, authenticated;
 revoke all on function public.mark_agent_generation_dispatched(
-    text, uuid, text, timestamptz
+    text, uuid, text, uuid, timestamptz
 ) from public, anon, authenticated;
 revoke all on function public.release_agent_generation(
-    text, uuid, text
+    text, uuid, text, uuid
 ) from public, anon, authenticated;
 
 grant execute on function public.reserve_agent_generation(
     text, uuid, text, text, uuid, text, text, text, text, integer, integer, text, timestamptz
 ) to service_role;
 grant execute on function public.mark_agent_generation_dispatched(
-    text, uuid, text, timestamptz
+    text, uuid, text, uuid, timestamptz
 ) to service_role;
 grant execute on function public.release_agent_generation(
-    text, uuid, text
+    text, uuid, text, uuid
 ) to service_role;

@@ -347,6 +347,7 @@ class FakeDB:
         )
 
     def _reserve(self, p):
+        now = parse_ts(p["p_now"])
         existing = self._find(
             "agent_generation_requests",
             user_id=p["p_user_id"],
@@ -356,16 +357,18 @@ class FakeDB:
         if existing is not None:
             if existing["fingerprint"] != p["p_fingerprint"]:
                 return {"status": "conflict"}
-            generation = self._find(
-                "generations", id=existing["generation_id"]
-            )
-            return {
-                "status": "replay",
-                "request": copy.deepcopy(existing),
-                "generation": copy.deepcopy(generation),
-            }
+            if existing["state"] != "pending" or (
+                now - parse_ts(existing["updated_at"])
+            ) <= timedelta(seconds=150):
+                generation = self._find(
+                    "generations", id=existing["generation_id"]
+                )
+                return {
+                    "status": "replay",
+                    "request": copy.deepcopy(existing),
+                    "generation": copy.deepcopy(generation),
+                }
         allowance = self._find("agent_allowances", user_id=p["p_user_id"])
-        now = parse_ts(p["p_now"])
         today = now.astimezone(timezone.utc).date()
         reset_at = datetime.combine(
             today + timedelta(days=1), time.min, timezone.utc
@@ -390,6 +393,8 @@ class FakeDB:
                 },
             }
         used = allowance["used"] if allowance["usage_date"] == today.isoformat() else 0
+        if existing is not None and existing["usage_date"] == today.isoformat():
+            used = max(0, used - 1)
         if used >= limit:
             return {
                 "status": "exhausted",
@@ -399,6 +404,8 @@ class FakeDB:
                     "reset_at": reset_at,
                 },
             }
+        if existing is not None:
+            self._release({**p, "p_reservation_id": existing["id"]})
         used += 1
         allowance["usage_date"] = today.isoformat()
         allowance["used"] = used
@@ -454,6 +461,7 @@ class FakeDB:
             user_id=p["p_user_id"],
             connection_id=p["p_connection_id"],
             request_id=p["p_request_id"],
+            id=p["p_reservation_id"],
             state="pending",
         )
         if request is None:
@@ -472,6 +480,7 @@ class FakeDB:
             user_id=p["p_user_id"],
             connection_id=p["p_connection_id"],
             request_id=p["p_request_id"],
+            id=p["p_reservation_id"],
             state="pending",
         )
         if request is None:
@@ -1077,6 +1086,48 @@ def test_fresh_dispatched_and_pending_reservations_report_pending(env, monkeypat
     history = get_web_history()
     assert history.status_code == 200
     assert history.json()["items"] == []
+
+
+def test_stale_pending_request_can_retry_at_its_allowance_limit(env, monkeypatch):
+    db = env.db
+    seed_ready(db)
+    db.set_allowance(daily_limit=1, used=1)
+    token = db.token()
+    _, abandoned = seed_in_flight_request(
+        db,
+        request_id=GENERATE_ARGS["request_id"],
+        arguments=GENERATE_ARGS,
+        state="pending",
+        generation_status="pending",
+    )
+    abandoned["updated_at"] = (utc_now() - timedelta(minutes=10)).isoformat()
+
+    def read_secret_after_old_worker_resumes(secret_id):
+        old_attempt = {
+            "p_user_id": abandoned["user_id"],
+            "p_connection_id": abandoned["connection_id"],
+            "p_request_id": abandoned["request_id"],
+            "p_reservation_id": abandoned["id"],
+        }
+        assert db.client.rpc(
+            "mark_agent_generation_dispatched",
+            {**old_attempt, "p_now": utc_now().isoformat()},
+        ).execute().data is False
+        assert db.client.rpc(
+            "release_agent_generation", old_attempt
+        ).execute().data is False
+        return db.secrets.get(str(secret_id))
+
+    monkeypatch.setattr(
+        "app.mcp_generation.read_secret", read_secret_after_old_worker_resumes
+    )
+    result = structured(token, "generate_image", **GENERATE_ARGS)
+    replay = structured(token, "generate_image", **GENERATE_ARGS)
+
+    assert result["status"] == replay["status"] == "succeeded"
+    assert len(env.providers.calls) == 1
+    assert db.rows["agent_allowances"][0]["used"] == 1
+    assert len(db.rows["generations"]) == 1
 
 
 def test_stale_interruption_becomes_uncertain_and_is_not_resubmitted(

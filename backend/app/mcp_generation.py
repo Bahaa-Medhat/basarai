@@ -26,6 +26,8 @@ from app.services.providers.base import ProviderError
 logger = logging.getLogger(__name__)
 
 STALE_DISPATCH_SECONDS = 150
+# Match the pre-dispatch lease in reserve_agent_generation.
+STALE_RESERVATION_SECONDS = 150
 REQUEST_ID_MAX_LENGTH = 200
 
 _ORIGINAL_MCP_READ_SECRET = read_secret
@@ -395,7 +397,9 @@ def _mark_request_terminal(
     request.update(changes)
 
 
-def _release(client, user_id: str, connection_id: str, request_id: str) -> None:
+def _release(
+    client, user_id: str, connection_id: str, request_id: str, reservation_id: str
+) -> None:
     try:
         client.rpc(
             "release_agent_generation",
@@ -403,6 +407,7 @@ def _release(client, user_id: str, connection_id: str, request_id: str) -> None:
                 "p_user_id": user_id,
                 "p_connection_id": connection_id,
                 "p_request_id": request_id,
+                "p_reservation_id": reservation_id,
             },
         ).execute()
     except Exception:
@@ -444,11 +449,19 @@ async def generate_image(user_id, connection_id, arguments):
                     ),
                 }
             }
-        generation = _get_generation(client, existing["generation_id"])
-        if generation is None:
-            return _not_found()
-        _resolve_request_state(client, existing, generation, _now())
-        return _present(client, existing, generation, brand["name"])
+        now = _now()
+        updated_at = _parse_timestamp(existing.get("updated_at"))
+        stale_pending = (
+            existing["state"] == "pending"
+            and updated_at is not None
+            and (now - updated_at).total_seconds() > STALE_RESERVATION_SECONDS
+        )
+        if not stale_pending:
+            generation = _get_generation(client, existing["generation_id"])
+            if generation is None:
+                return _not_found()
+            _resolve_request_state(client, existing, generation, now)
+            return _present(client, existing, generation, brand["name"])
 
     if logo_mode in ("watermark", "both") and not brand.get("logo_path"):
         return {
@@ -574,13 +587,14 @@ async def generate_image(user_id, connection_id, arguments):
                     "p_user_id": user_id,
                     "p_connection_id": connection_id,
                     "p_request_id": request_id,
+                    "p_reservation_id": request["id"],
                     "p_now": _iso(_now()),
                 },
             )
             .execute()
             .data
         )
-        if marked is False:
+        if marked is not True:
             raise RuntimeError("Generation reservation is not pending")
         dispatched = True
 
@@ -603,7 +617,7 @@ async def generate_image(user_id, connection_id, arguments):
         )
     except ProviderError as exc:
         if not dispatched:
-            _release(client, user_id, connection_id, request_id)
+            _release(client, user_id, connection_id, request_id, request["id"])
             code, message = _safe_error(exc.code, exc.user_message)
             return {"error": {"code": code, "message": message}}
         _mark_request_terminal(client, request, "failed")
@@ -617,7 +631,7 @@ async def generate_image(user_id, connection_id, arguments):
         return _present(client, request, generation, brand["name"], status="failed")
     except Exception:
         if not dispatched:
-            _release(client, user_id, connection_id, request_id)
+            _release(client, user_id, connection_id, request_id, request["id"])
             return {
                 "error": {
                     "code": "INTERNAL_ERROR",
