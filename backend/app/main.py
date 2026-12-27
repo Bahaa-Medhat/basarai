@@ -6,7 +6,7 @@ from fastapi.responses import JSONResponse
 from uuid import uuid4
 
 from app.config import settings
-from app import mcp, mcp_brands, mcp_options
+from app import mcp, mcp_brands, mcp_history, mcp_options
 from app.routers import admin, brands, generations, health, keys, kit, me
 
 
@@ -35,6 +35,7 @@ app.include_router(me.router, tags=["account"])
 mcp_brands.register_tools()
 app.include_router(mcp.router)
 app.include_router(mcp_options.router, tags=["account"])
+mcp_history.register()
 app.include_router(admin.router)
 app.include_router(brands.router)
 app.include_router(keys.router)
