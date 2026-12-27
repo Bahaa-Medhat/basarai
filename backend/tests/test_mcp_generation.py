@@ -1328,3 +1328,59 @@ def test_web_generation_uses_shared_pipeline_without_touching_agent_allowance(en
     assert db.rows["agent_generation_requests"] == []
     assert db.rows["agent_allowances"][0]["used"] == 0
     assert [item["id"] for item in history.json()["items"]] == [data["id"]]
+
+@pytest.mark.parametrize("provider_fails", [False, True], ids=["ramadan", "mixed-outcomes"])
+def test_ramadan_campaign_respects_two_slots_and_replays_saved_work(env, provider_fails):
+    seed_ready(env.db)
+    env.db.set_allowance(daily_limit=2)
+    token = env.db.token(scopes=("read", "generate"))
+    kit_before = copy.deepcopy(env.db.rows["brand_kits"])
+    briefs = [
+        ("ramadan-iftar", "Invite neighbours to an iftar coffee gathering"),
+        ("ramadan-lanterns", "Present a lantern-lit Ramadan coffee table"),
+        ("ramadan-greetings", "Share a warm Ramadan greeting from the coffee house"),
+    ]
+    submissions = [
+        {**GENERATE_ARGS, "request_id": request_id, "brief": brief}
+        for request_id, brief in briefs
+    ]
+    first = structured(token, "generate_image", **submissions[0])
+    if provider_fails:
+        env.providers.fail_with = RuntimeError("Simulated provider outage")
+    second = structured(token, "generate_image", **submissions[1])
+    env.providers.fail_with = None
+    third = structured(token, "generate_image", **submissions[2])
+
+    assert first["status"] == "succeeded"
+    if provider_fails:
+        assert second["status"] == "failed"
+        assert second["error_code"] == "PROVIDER_SERVER_ERROR"
+        assert second["image_url"] is None
+    else:
+        assert second["status"] == "succeeded"
+    assert third["error"]["code"] == "ALLOWANCE_EXHAUSTED"
+    assert "daily agent generation allowance is exhausted" in third["error"]["message"]
+
+    assert first["generation_id"] != second["generation_id"]
+    history = get_web_history()
+    assert history.status_code == 200
+    saved_images = {
+        item["id"]: item["image_url"]
+        for item in history.json()["items"]
+        if item["status"] == "succeeded"
+    }
+    assert saved_images == {
+        result["generation_id"]: result["image_url"]
+        for result in (first, second)
+        if result["status"] == "succeeded"
+    }
+    assert all(saved_images.values())
+    assert len(env.providers.calls) == 2
+
+    for submission, original in zip(submissions[:2], (first, second), strict=True):
+        replay = structured(token, "generate_image", **submission)
+        assert replay["generation_id"] == original["generation_id"]
+        assert replay["status"] == original["status"]
+        assert replay["image_url"] == original["image_url"]
+    assert len(env.providers.calls) == 2
+    assert env.db.rows["brand_kits"] == kit_before

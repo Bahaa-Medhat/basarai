@@ -145,3 +145,8 @@ npm run dev
 | `make test` | Run backend tests |
 
 See [docs/docker.md](docs/docker.md) for full Docker/deployment details.
+
+## Remote MCP
+
+See [Connect Basar to Claude Code or Codex](docs/mcp-setup.md) for hosted setup,
+permissions, request recovery, and the client smoke-test checklist.
