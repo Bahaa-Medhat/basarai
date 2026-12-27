@@ -1,6 +1,7 @@
 'use client'
 
 import { useProfile } from '@/hooks/use-profile'
+import { AgentConnections } from '@/components/account/agent-connections'
 import { ProfileForm } from '@/components/account/profile-form'
 
 export default function AccountPage() {
@@ -28,6 +29,7 @@ export default function AccountPage() {
     <div className="mx-auto max-w-[620px]">
       <h1 className="mb-6 text-[30px] font-semibold leading-[1.16] tracking-tight">Account</h1>
       <ProfileForm profile={profile} onUpdate={mutate} />
+      <AgentConnections />
     </div>
   )
 }

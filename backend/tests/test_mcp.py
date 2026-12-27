@@ -91,25 +91,42 @@ def connections(monkeypatch):
     rows = {}
 
     class Table:
+        def __init__(self):
+            self.matches = list(rows.values())
+            self.fields = None
+            self.changes = {}
+
         def insert(self, row):
             if row["id"] in rows:
                 raise APIError(
                     dict(code="23505", message="duplicate", details=None, hint=None)
                 )
-            rows[row["id"]] = {**row, "revoked_at": None}
+            rows[row["id"]] = {**row, "revoked_at": None, "created_at": "2026-12-23T00:00:00Z"}
             return self
 
         def select(self, fields):
+            self.fields = [field.strip() for field in fields.split(",")]
             return self
 
         def eq(self, key, value):
-            self.row = rows.get(value)
+            self.matches = [row for row in self.matches if row[key] == value]
+            return self
+
+        def is_(self, key, value):
+            assert value == "null"
+            return self.eq(key, None)
+
+        def update(self, changes):
+            self.changes = changes
             return self
 
         def execute(self):
-            return SimpleNamespace(
-                data=[self.row] if getattr(self, "row", None) else []
-            )
+            for row in self.matches:
+                row.update(self.changes)
+            return SimpleNamespace(data=[
+                {key: row[key] for key in self.fields} if self.fields else row
+                for row in self.matches
+            ])
 
     monkeypatch.setattr(
         mcp,
@@ -241,3 +258,53 @@ def test_streamable_http_rejects_unknown_protocol_before_dispatch(bearer, reques
     )
     assert response.status_code == 400
     assert not calls
+
+
+ACCOUNT = "/me/agent-connections"
+
+
+def connect_agent(params, name):
+    registration = client.post(
+        "/oauth/register", json=dict(client_name=name, redirect_uris=[CALLBACK])
+    )
+    params = {**params, "client_id": registration.json()["client_id"]}
+    start = client.get("/oauth/authorize", params=params, follow_redirects=False)
+    ticket = parse_qs(urlsplit(start.headers["location"]).query)["ticket"][0]
+    return client.post("/oauth/token", data=approve((params, ticket))).json()["access_token"]
+
+
+def test_account_lists_only_owned_agent_connections(flow, bearer):
+    connect_agent(flow[0], "Codex")
+    app.dependency_overrides[get_current_user] = lambda: User(
+        id="other", email="b@example.org"
+    )
+    connect_agent(flow[0], "Claude")
+    response = client.get(ACCOUNT)
+    assert response.status_code == 200
+    connection, = response.json()
+    assert connection["client_name"] == "Claude"
+    assert connection["scopes"] == ["generate"]
+    assert connection["id"] and connection["created_at"]
+    assert set(connection) == {"id", "client_name", "scopes", "created_at"}
+
+
+def test_disconnect_blocks_only_selected_agent_and_hides_foreign_ids(flow, bearer):
+    codex = connect_agent(flow[0], "Codex")
+    owned = {row["client_name"]: row["id"] for row in client.get(ACCOUNT).json()}
+    target = f"{ACCOUNT}/{owned['Codex']}"
+    app.dependency_overrides[get_current_user] = lambda: User(
+        id="other", email="b@example.org"
+    )
+    foreign = client.delete(target)
+    missing = client.delete(f"{ACCOUNT}/00000000-0000-4000-8000-000000000000")
+    assert foreign.status_code == missing.status_code == 204
+    assert foreign.content == missing.content == b""
+    assert rpc(codex, "tools/list").status_code == 200
+
+    app.dependency_overrides[get_current_user] = lambda: User(
+        id="owner", email="a@example.org"
+    )
+    assert client.delete(target).status_code == 204
+    assert rpc(codex, "tools/list").status_code == 401
+    assert rpc(bearer, "tools/list").status_code == 200
+    assert [row["id"] for row in client.get(ACCOUNT).json()] == [owned["Example"]]
