@@ -1,8 +1,9 @@
+from datetime import UTC
 from types import SimpleNamespace
 
 import pytest
-from app import mcp
 
+from app import mcp
 from tests.test_mcp import ROOT, rpc
 
 pytest_plugins = ["tests.test_mcp"]
@@ -13,7 +14,7 @@ BRAND = "00000000-0000-4000-8000-000000000010"
 
 @pytest.fixture
 def tables(monkeypatch):
-    rows = {"agent_allowances": [dict(user_id="other", daily_limit=99)]}
+    rows = {"agent_allowances": [{"user_id": "other", "daily_limit": 99}]}
 
     class Table:
         def __init__(self, name):
@@ -57,24 +58,24 @@ def test_account_requires_configuration_and_zero_pauses(client, flow, tables):
 def test_limit_edits_preserve_usage_until_utc_midnight(
     client, flow, tables, monkeypatch
 ):
-    from datetime import datetime, timezone
+    from datetime import datetime
 
     class Clock(datetime):
         @classmethod
         def now(cls, tz):
             return instant.astimezone(tz)
 
-    instant = datetime(2026, 12, 31, 23, 59, 59, tzinfo=timezone.utc)
+    instant = datetime(2026, 12, 31, 23, 59, 59, tzinfo=UTC)
     monkeypatch.setattr("app.mcp_options.datetime", Clock, raising=False)
     tables["agent_allowances"].append(
-        dict(user_id="owner", daily_limit=4, usage_date="2026-12-31", used=2)
+        {"user_id": "owner", "daily_limit": 4, "usage_date": "2026-12-31", "used": 2}
     )
     saved = client.put(ACCOUNT, json={"daily_limit": 3}).json()
     assert saved["remaining"] == 1
     assert datetime.fromisoformat(saved["reset_at"]) == datetime(
-        2027, 1, 1, tzinfo=timezone.utc
+        2027, 1, 1, tzinfo=UTC
     )
-    instant = datetime(2027, 1, 1, tzinfo=timezone.utc)
+    instant = datetime(2027, 1, 1, tzinfo=UTC)
     assert client.get(ACCOUNT).json()["remaining"] == 3
 
 
@@ -82,29 +83,29 @@ def options(token, brand_id=BRAND):
     return rpc(
         token,
         "tools/call",
-        dict(name="get_generation_options", arguments=dict(brand_id=brand_id)),
+        {"name": "get_generation_options", "arguments": {"brand_id": brand_id}},
     ).json()
 
 
 def test_readers_share_allowance_and_see_only_safe_options(
     client, flow, connections, tables
 ):
-    tables["brands"] = [dict(id=BRAND, owner_user_id="owner", logo_path=None)]
+    tables["brands"] = [{"id": BRAND, "owner_user_id": "owner", "logo_path": None}]
     tables["provider_keys"] = [
-        dict(
-            brand_id=BRAND,
-            provider="gemini",
-            is_active=True,
-            vault_secret_id="private-ref",
-        ),
-        dict(brand_id=BRAND, provider="openai", is_active=False),
+        {
+            "brand_id": BRAND,
+            "provider": "gemini",
+            "is_active": True,
+            "vault_secret_id": "private-ref",
+        },
+        {"brand_id": BRAND, "provider": "openai", "is_active": False},
     ]
     client.put(ACCOUNT, json={"daily_limit": 2})
     for connection in ("first", "second"):
-        claims = dict(sub="owner", connection_id=connection, scopes=["read"])
-        connections[connection] = dict(
-            id=connection, user_id="owner", scopes=["read"], revoked_at=None
-        )
+        claims = {"sub": "owner", "connection_id": connection, "scopes": ["read"]}
+        connections[connection] = {
+            "id": connection, "user_id": "owner", "scopes": ["read"], "revoked_at": None
+        }
         token = mcp.sign(ROOT + "/mcp", claims, 3600)
         result = options(token)["result"]
         assert "private-ref" not in str(result)
@@ -129,12 +130,12 @@ def no_dispatch(monkeypatch):
 
 
 def test_options_require_live_read_and_hide_foreign_brands(flow, connections, tables):
-    tables["brands"] = [dict(id=BRAND, owner_user_id="other", logo_path="private")]
-    connections["reader"] = dict(
-        id="reader", user_id="owner", scopes=["read"], revoked_at=None
-    )
+    tables["brands"] = [{"id": BRAND, "owner_user_id": "other", "logo_path": "private"}]
+    connections["reader"] = {
+        "id": "reader", "user_id": "owner", "scopes": ["read"], "revoked_at": None
+    }
     token = mcp.sign(
-        ROOT + "/mcp", dict(sub="owner", connection_id="reader", scopes=["read"]), 3600
+        ROOT + "/mcp", {"sub": "owner", "connection_id": "reader", "scopes": ["read"]}, 3600
     )
     foreign = options(token)["result"]["structuredContent"]
     assert foreign["error"]["code"] == "BRAND_NOT_FOUND"

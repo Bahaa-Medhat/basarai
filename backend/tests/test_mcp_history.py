@@ -9,8 +9,8 @@ from PIL import Image
 
 from app.config import settings
 from app.routers import generations
-from tests.test_generation_history_contract import _sample_row
 from tests import test_mcp
+from tests.test_generation_history_contract import _sample_row
 from tests.test_mcp import (
     CALLBACK,
     VERIFIER,
@@ -69,22 +69,22 @@ class Query:
 @pytest.fixture
 def history(oauth_flow, agent_connections, monkeypatch):
     params, ticket = oauth_flow
-    consent = client.post("/oauth/consent", json=dict(ticket=ticket, scopes=["read"]))
+    consent = client.post("/oauth/consent", json={"ticket": ticket, "scopes": ["read"]})
     code = parse_qs(urlsplit(consent.json()["redirect"]).query)["code"][0]
     token = client.post(
         "/oauth/token",
-        data=dict(
-            grant_type="authorization_code",
-            code=code,
-            code_verifier=VERIFIER,
-            resource=params["resource"],
-            client_id=params["client_id"],
-            redirect_uri=CALLBACK,
-        ),
+        data={
+            "grant_type": "authorization_code",
+            "code": code,
+            "code_verifier": VERIFIER,
+            "resource": params["resource"],
+            "client_id": params["client_id"],
+            "redirect_uri": CALLBACK,
+        },
     ).json()["access_token"]
     tables = {
         "brands": [
-            dict(id=b, name="Cafe", owner_user_id="other" if b == FOREIGN else "owner")
+            {"id": b, "name": "Cafe", "owner_user_id": "other" if b == FOREIGN else "owner"}
             for b in (BRAND, OTHER, FOREIGN)
         ],
         "generations": [
@@ -108,7 +108,7 @@ def history(oauth_flow, agent_connections, monkeypatch):
         return rpc(
             token,
             "tools/call",
-            dict(name=name, arguments=dict(brand_id=brand_id, **args)),
+            {"name": name, "arguments": dict(brand_id=brand_id, **args)},
         ).json()
 
     return call, db, tables["generations"]

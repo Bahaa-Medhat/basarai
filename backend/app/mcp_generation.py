@@ -7,7 +7,7 @@ only observes persisted state; neither exposes Provider Key material.
 import hashlib
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -148,11 +148,11 @@ def _validation_error(exc: ValidationError) -> dict:
 
 
 def _now():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _iso(value: datetime) -> str:
-    return value.astimezone(timezone.utc).isoformat()
+    return value.astimezone(UTC).isoformat()
 
 
 def _parse_timestamp(value):
@@ -161,8 +161,8 @@ def _parse_timestamp(value):
     if isinstance(value, datetime):
         parsed = value
     else:
-        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        parsed = datetime.fromisoformat(str(value))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def _fingerprint(args: GenerateImageArguments) -> str:
@@ -258,8 +258,8 @@ def _safe_error(code: str | None, message: str | None = None):
     if code == "UNCERTAIN":
         return (
             "UNCERTAIN",
-            "The provider request was interrupted before its outcome was known. "
-            "It will not be retried automatically.",
+            ("The provider request was interrupted before its outcome was known. "
+            "It will not be retried automatically."),
         )
     return (
         "PROVIDER_SERVER_ERROR",
@@ -538,7 +538,7 @@ async def generate_image(user_id, connection_id, arguments):
         if reset_at:
             try:
                 reset_text = f" It resets at {reset_at}."
-            except Exception:
+            except Exception:  # noqa: BLE001
                 reset_text = ""
         if reservation_status == "unconfigured":
             web = settings.MCP_WEB_URL.rstrip("/")
@@ -629,7 +629,7 @@ async def generate_image(user_id, connection_id, arguments):
             "completed_at": _iso(_now()),
         }
         return _present(client, request, generation, brand["name"], status="failed")
-    except Exception:
+    except Exception:  # noqa: BLE001
         if not dispatched:
             _release(client, user_id, connection_id, request_id, request["id"])
             return {

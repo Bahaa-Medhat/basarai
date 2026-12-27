@@ -3,7 +3,7 @@ import json
 import re
 import time
 from base64 import urlsafe_b64encode
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from urllib.parse import parse_qsl, urlencode, urlsplit
 from uuid import UUID, uuid4
@@ -19,6 +19,7 @@ from starlette.concurrency import run_in_threadpool
 from app.config import settings
 from app.core.auth import get_current_user
 from app.core.supabase import get_service_client
+
 
 class ToolContent(BaseModel):
     data: dict
@@ -37,28 +38,28 @@ def issuer(request: Request):
 @router.get("/.well-known/oauth-protected-resource/mcp")
 def resource_metadata(request: Request):
     root = issuer(request)
-    return dict(
-        resource=root + "/mcp",
-        authorization_servers=[root],
-        scopes_supported=SCOPES,
-        bearer_methods_supported=["header"],
-    )
+    return {
+        "resource": root + "/mcp",
+        "authorization_servers": [root],
+        "scopes_supported": SCOPES,
+        "bearer_methods_supported": ["header"],
+    }
 
 
 @router.get("/.well-known/oauth-authorization-server")
 def server_metadata(request: Request):
     root = issuer(request)
-    return dict(
-        issuer=root,
-        authorization_endpoint=root + "/oauth/authorize",
-        token_endpoint=root + "/oauth/token",
-        registration_endpoint=root + "/oauth/register",
-        response_types_supported=["code"],
-        grant_types_supported=["authorization_code"],
-        token_endpoint_auth_methods_supported=["none"],
-        code_challenge_methods_supported=["S256"],
-        scopes_supported=SCOPES,
-    )
+    return {
+        "issuer": root,
+        "authorization_endpoint": root + "/oauth/authorize",
+        "token_endpoint": root + "/oauth/token",
+        "registration_endpoint": root + "/oauth/register",
+        "response_types_supported": ["code"],
+        "grant_types_supported": ["authorization_code"],
+        "token_endpoint_auth_methods_supported": ["none"],
+        "code_challenge_methods_supported": ["S256"],
+        "scopes_supported": SCOPES,
+    }
 
 
 def unauthorized(request):
@@ -128,11 +129,11 @@ async def mcp(request: Request):
         version = params.get("protocolVersion")
         if version not in PROTOCOLS:
             version = "2025-11-25"
-        result = dict(
-            protocolVersion=version,
-            capabilities={"tools": {}},
-            serverInfo=dict(name="Basar", version="1"),
-        )
+        result = {
+            "protocolVersion": version,
+            "capabilities": {"tools": {}},
+            "serverInfo": {"name": "Basar", "version": "1"},
+        }
     elif method == "tools/list":
         result = {
             "tools": [spec for scope, spec, _ in registry.values() if scope in scopes]
@@ -169,7 +170,7 @@ async def mcp(request: Request):
             result["content"].extend(blocks)
             if isinstance(payload, dict):
                 result["structuredContent"] = payload
-        except Exception:
+        except Exception:  # noqa: BLE001
             result = {
                 "isError": True,
                 "content": [{"type": "text", "text": "Tool execution failed"}],
@@ -178,11 +179,11 @@ async def mcp(request: Request):
         result = {}
     else:
         return error(ident, -32601, "Unknown method")
-    return dict(jsonrpc="2.0", id=ident, result=result)
+    return {"jsonrpc": "2.0", "id": ident, "result": result}
 
 
 def error(ident, code, message):
-    return dict(jsonrpc="2.0", id=ident, error=dict(code=code, message=message))
+    return {"jsonrpc": "2.0", "id": ident, "error": {"code": code, "message": message}}
 
 
 def signing_key():
@@ -288,15 +289,15 @@ def authorize(
         raise HTTPException(400, {"error": "invalid_request"})
     ticket = sign(
         "consent",
-        dict(
-            client_name=client["client_name"],
-            client_id=client_id,
-            redirect_uri=redirect_uri,
-            challenge=code_challenge,
-            resource=resource,
-            scopes=list(dict.fromkeys(scopes)),
-            state=state,
-        ),
+        {
+            "client_name": client["client_name"],
+            "client_id": client_id,
+            "redirect_uri": redirect_uri,
+            "challenge": code_challenge,
+            "resource": resource,
+            "scopes": list(dict.fromkeys(scopes)),
+            "state": state,
+        },
         600,
     )
     return RedirectResponse(
@@ -371,12 +372,12 @@ def exchange(
     # The unique connection ID atomically consumes this code across workers.
     try:
         get_service_client().table("agent_connections").insert(
-            dict(
-                id=data["jti"],
-                user_id=data["sub"],
-                client_name=data["client_name"],
-                scopes=data["scopes"],
-            )
+            {
+                "id": data["jti"],
+                "user_id": data["sub"],
+                "client_name": data["client_name"],
+                "scopes": data["scopes"],
+            }
         ).execute()
     except APIError as exc:
         if exc.code == "23505":
@@ -384,16 +385,16 @@ def exchange(
         raise HTTPException(503, "Authorization unavailable") from None
     token = sign(
         resource,
-        dict(sub=data["sub"], connection_id=data["jti"], scopes=data["scopes"]),
+        {"sub": data["sub"], "connection_id": data["jti"], "scopes": data["scopes"]},
         3600,
     )
     return JSONResponse(
-        dict(
-            access_token=token,
-            token_type="Bearer",
-            expires_in=3600,
-            scope=" ".join(data["scopes"]),
-        ),
+        {
+            "access_token": token,
+            "token_type": "Bearer",
+            "expires_in": 3600,
+            "scope": " ".join(data["scopes"]),
+        },
         headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
     )
 
@@ -407,7 +408,7 @@ def register_tool(name, scope, description, input_schema, handler):
         raise ValueError("Unknown scope or duplicate tool")
     registry[name] = (
         scope,
-        dict(name=name, description=description, inputSchema=input_schema),
+        {"name": name, "description": description, "inputSchema": input_schema},
         handler,
     )
     return lambda: registry.pop(name, None)
@@ -432,7 +433,7 @@ def revoke_agent_connection(connection_id: UUID, user=Depends(get_current_user))
     (
         get_service_client()
         .table("agent_connections")
-        .update({"revoked_at": datetime.now(timezone.utc).isoformat()})
+        .update({"revoked_at": datetime.now(UTC).isoformat()})
         .eq("user_id", user.id)
         .eq("id", str(connection_id))
         .is_("revoked_at", "null")

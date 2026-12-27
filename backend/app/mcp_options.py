@@ -1,4 +1,4 @@
-from datetime import datetime, time, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -29,17 +29,17 @@ def allowance(user_id):
         .data
     )
     limit = rows[0]["daily_limit"] if rows else None
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(UTC).date()
     used = (
         rows[0]["used"]
         if rows and rows[0].get("usage_date") == today.isoformat()
         else 0
     )
-    return dict(
-        daily_limit=limit,
-        remaining=max(0, (limit or 0) - used),
-        reset_at=datetime.combine(today + timedelta(days=1), time.min, timezone.utc),
-    )
+    return {
+        "daily_limit": limit,
+        "remaining": max(0, (limit or 0) - used),
+        "reset_at": datetime.combine(today + timedelta(days=1), time.min, UTC),
+    }
 
 
 @router.get("/me/agent-allowance")
@@ -50,7 +50,7 @@ def read_allowance(user=Depends(get_current_user)):
 @router.put("/me/agent-allowance")
 def set_allowance(body: Limit, user=Depends(get_current_user)):
     get_service_client().table("agent_allowances").upsert(
-        dict(user_id=user.id, daily_limit=body.daily_limit)
+        {"user_id": user.id, "daily_limit": body.daily_limit}
     ).execute()
     return allowance(user.id)
 
@@ -89,7 +89,7 @@ def generation_options(user_id, connection_id, arguments):
     return {
         "brand_id": brand_id,
         "presets": {
-            name: dict(width=w, height=h, label=label)
+            name: {"width": w, "height": h, "label": label}
             for name, (w, h, label) in PLATFORM_PRESETS.items()
         },
         "has_logo": has_logo,

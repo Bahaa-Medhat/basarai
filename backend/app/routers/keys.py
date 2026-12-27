@@ -1,12 +1,12 @@
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
 from app.core.auth import User, get_current_user
 from app.core.supabase import get_service_client
-from app.core.vault import store_secret, read_secret, delete_secret
+from app.core.vault import delete_secret, read_secret, store_secret
 from app.models.provider_key import (
     AddKeyRequest,
     ProviderKeyResponse,
@@ -110,7 +110,7 @@ async def add_key(
 
     # Validate BEFORE touching active status so failures don't orphan the old key
     is_valid, validation_error = await validate_provider_key(body.provider, body.key)
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
 
     deactivated_key_id = None
     try:
@@ -148,12 +148,12 @@ async def add_key(
                 client.table("provider_keys").update(
                     {"is_active": True}
                 ).eq("id", deactivated_key_id).execute()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 logger.error("Failed to re-activate key %s during rollback", deactivated_key_id)
         # Best-effort cleanup of orphaned vault secret
         try:
             delete_secret(vault_secret_id)
-        except Exception:
+        except Exception:  # noqa: BLE001
             logger.warning("Failed to clean up vault secret %s after add_key failure", vault_secret_id)
         if "uq_provider_keys_one_active" in str(e):
             raise _error_response(409, "ACTIVE_KEY_CONFLICT", "Another key is already active for this provider") from e
@@ -181,7 +181,7 @@ async def validate_key(
 
     is_valid, error_message = await validate_provider_key(key["provider"], api_key)
 
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
 
     update_data: dict = {
         "last_validated_at": now.isoformat(),
@@ -243,7 +243,7 @@ async def activate_key(
                 client.table("provider_keys").update(
                     {"is_active": True}
                 ).eq("id", deactivated_key_id).execute()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 logger.error("Failed to re-activate key %s during rollback", deactivated_key_id)
         if "uq_provider_keys_one_active" in str(e):
             raise _error_response(409, "ACTIVE_KEY_CONFLICT", "Another key is already active for this provider") from e

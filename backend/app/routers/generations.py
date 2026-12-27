@@ -1,7 +1,7 @@
 import base64
-from binascii import Error as BinasciiError
 import json
 import logging
+from binascii import Error as BinasciiError
 from datetime import datetime
 from uuid import UUID, uuid4
 
@@ -156,7 +156,7 @@ def _decode_cursor(cursor: str) -> tuple[str, str]:
     if not isinstance(created_at, str) or not isinstance(row_id, str):
         raise _error_response(400, "VALIDATION_ERROR", "Invalid cursor")
     try:
-        parsed_created_at = datetime.fromisoformat(created_at.replace("Z", "+00:00"))
+        parsed_created_at = datetime.fromisoformat(created_at)
         parsed_id = UUID(row_id)
     except ValueError:
         raise _error_response(400, "VALIDATION_ERROR", "Invalid cursor")
@@ -446,7 +446,7 @@ async def delete_generation(
         client.table("generations").delete().eq("id", str(generation_id)).eq(
             "brand_id", str(brand_id)
         ).execute()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         logger.error(
             "db delete failed after storage removal brand_id=%s generation_id=%s path=%s error=%s",
             brand_id, generation_id, image_path, exc,

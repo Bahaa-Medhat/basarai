@@ -18,10 +18,10 @@ from app.models.brand import (
 )
 from app.services.logos import (
     LogoError,
-    build_logo_url as _build_logo_url,
     logo_storage_path,
     process_logo,
 )
+from app.services.logos import build_logo_url as _build_logo_url
 
 logger = logging.getLogger(__name__)
 
@@ -195,14 +195,14 @@ async def delete_brand(
     for gen in gen_result.data or []:
         try:
             client.storage.from_(settings.STORAGE_BUCKET).remove([gen["image_path"]])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to delete generation image {gen['image_path']}: {e}")
 
     # Step 2: Delete brand logo from storage
     if brand.get("logo_path"):
         try:
             client.storage.from_(settings.STORAGE_BUCKET).remove([brand["logo_path"]])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to delete logo {brand['logo_path']}: {e}")
 
     # Step 3: Delete Vault secrets for provider keys
@@ -215,7 +215,7 @@ async def delete_brand(
     for key in keys_result.data or []:
         try:
             delete_secret(key["vault_secret_id"])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to delete vault secret: {e}")
 
     # Step 4: Delete the brand row (DB cascade handles related tables)
@@ -253,20 +253,20 @@ async def upload_logo(
         if old_logo_path != storage_path:
             try:
                 client.storage.from_(settings.STORAGE_BUCKET).remove([storage_path])
-            except Exception as cleanup_err:
+            except Exception as cleanup_err:  # noqa: BLE001
                 logger.warning(f"Failed to clean up uploaded logo after DB error: {cleanup_err}")
         raise
 
     if old_logo_path and old_logo_path != storage_path:
         try:
             client.storage.from_(settings.STORAGE_BUCKET).remove([old_logo_path])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to delete old logo {old_logo_path}: {e}")
 
     if not update_result.data:
         try:
             client.storage.from_(settings.STORAGE_BUCKET).remove([storage_path])
-        except Exception as cleanup_err:
+        except Exception as cleanup_err:  # noqa: BLE001
             logger.warning(
                 f"Failed to clean up uploaded logo after missing brand update: {cleanup_err}"
             )
@@ -287,7 +287,7 @@ async def delete_logo(brand_id: UUID, current_user: User = Depends(get_current_u
     client = get_service_client()
     try:
         client.storage.from_(settings.STORAGE_BUCKET).remove([brand["logo_path"]])
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         logger.warning(f"Failed to delete logo from storage: {e}")
     client.table("brands").update({"logo_path": None}).eq(
         "id", str(brand_id)

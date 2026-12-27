@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.models.kit import KitAnswers
 from app.services.kit_summary import KitStatusEnum, derive_status, derive_summary
@@ -34,7 +34,7 @@ def kit_fields(
         ):
             completed_at = existing["completed_at"]
         else:
-            completed_at = (now or datetime.now(timezone.utc)).isoformat()
+            completed_at = (now or datetime.now(UTC)).isoformat()
     else:
         completed_at = None
     return {

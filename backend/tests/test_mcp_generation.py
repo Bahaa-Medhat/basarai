@@ -4,7 +4,7 @@ import json
 import threading
 import time as time_module
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, time, timedelta, timezone
+from datetime import UTC, datetime, time, timedelta
 from io import BytesIO
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -25,25 +25,25 @@ pytest_plugins = ["tests.test_mcp"]
 BRAND = str(UUID(int=100))
 FOREIGN_BRAND = str(UUID(int=101))
 STAMP = "2026-01-01T00:00:00+00:00"
-GENERATE_ARGS = dict(
-    brand_id=BRAND,
-    provider="openai",
-    brief="A warm Ramadan coffee evening",
-    platform_preset="instagram_post",
-    logo_mode="none",
-    request_id="req-1",
-)
+GENERATE_ARGS = {
+    "brand_id": BRAND,
+    "provider": "openai",
+    "brief": "A warm Ramadan coffee evening",
+    "platform_preset": "instagram_post",
+    "logo_mode": "none",
+    "request_id": "req-1",
+}
 
 
 def utc_now():
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def parse_ts(value):
     if isinstance(value, datetime):
-        return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+        return value if value.tzinfo else value.replace(tzinfo=UTC)
+    parsed = datetime.fromisoformat(str(value))
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
 
 
 def png_bytes(size=(32, 32), color="white"):
@@ -150,7 +150,7 @@ class FakeQuery:
                 if self.name == "agent_connections":
                     if any(r["id"] == row["id"] for r in self._rows()):
                         raise APIError(
-                            dict(code="23505", message="duplicate", details=None, hint=None)
+                            {"code": "23505", "message": "duplicate", "details": None, "hint": None}
                         )
                     row.setdefault("revoked_at", None)
                     row.setdefault("created_at", STAMP)
@@ -248,20 +248,20 @@ class FakeDB:
         with self.lock:
             if not any(r["id"] == connection_id for r in self.rows["agent_connections"]):
                 self.rows["agent_connections"].append(
-                    dict(
-                        id=connection_id,
-                        user_id=user_id,
-                        scopes=list(scopes),
-                        revoked_at=None,
-                        created_at=STAMP,
-                    )
+                    {
+                        "id": connection_id,
+                        "user_id": user_id,
+                        "scopes": list(scopes),
+                        "revoked_at": None,
+                        "created_at": STAMP,
+                    }
                 )
 
     def token(self, connection_id="conn-1", scopes=("generate",), user_id="owner"):
         self.add_connection(connection_id, user_id=user_id, scopes=scopes)
         return mcp.sign(
             ROOT + "/mcp",
-            dict(sub=user_id, connection_id=connection_id, scopes=list(scopes)),
+            {"sub": user_id, "connection_id": connection_id, "scopes": list(scopes)},
             3600,
         )
 
@@ -273,14 +273,14 @@ class FakeDB:
         kit=None,
         name="Coffee House",
     ):
-        brand = dict(
-            id=brand_id,
-            name=name,
-            owner_user_id=user_id,
-            logo_path=logo_path,
-            created_at=STAMP,
-            updated_at=STAMP,
-        )
+        brand = {
+            "id": brand_id,
+            "name": name,
+            "owner_user_id": user_id,
+            "logo_path": logo_path,
+            "created_at": STAMP,
+            "updated_at": STAMP,
+        }
         with self.lock:
             self.rows["brands"].append(brand)
             if kit is not None:
@@ -295,30 +295,30 @@ class FakeDB:
         secret_id="vault-secret-reference",
         secret="sk-super-secret-provider-key",
     ):
-        key = dict(
-            id=str(uuid4()),
-            brand_id=brand_id,
-            provider=provider,
-            is_active=active,
-            vault_secret_id=secret_id,
-            label="Main",
-            key_hint="ecret",
-            created_at=STAMP,
-        )
+        key = {
+            "id": str(uuid4()),
+            "brand_id": brand_id,
+            "provider": provider,
+            "is_active": active,
+            "vault_secret_id": secret_id,
+            "label": "Main",
+            "key_hint": "ecret",
+            "created_at": STAMP,
+        }
         with self.lock:
             self.rows["provider_keys"].append(key)
             self.secrets[secret_id] = secret
         return key
 
     def set_allowance(self, user_id="owner", daily_limit=5, used=0, usage_date=None):
-        row = dict(
-            user_id=user_id,
-            daily_limit=daily_limit,
-            usage_date=(usage_date or utc_now().date()).isoformat()
+        row = {
+            "user_id": user_id,
+            "daily_limit": daily_limit,
+            "usage_date": (usage_date or utc_now().date()).isoformat()
             if not isinstance(usage_date, str)
             else usage_date,
-            used=used,
-        )
+            "used": used,
+        }
         with self.lock:
             self.rows["agent_allowances"] = [
                 r for r in self.rows["agent_allowances"] if r["user_id"] != user_id
@@ -369,9 +369,9 @@ class FakeDB:
                     "generation": copy.deepcopy(generation),
                 }
         allowance = self._find("agent_allowances", user_id=p["p_user_id"])
-        today = now.astimezone(timezone.utc).date()
+        today = now.astimezone(UTC).date()
         reset_at = datetime.combine(
-            today + timedelta(days=1), time.min, timezone.utc
+            today + timedelta(days=1), time.min, UTC
         ).isoformat()
         if allowance is None:
             return {
@@ -547,7 +547,7 @@ def env(monkeypatch):
 
 
 def call(token, name, **arguments):
-    return rpc(token, "tools/call", dict(name=name, arguments=arguments)).json()
+    return rpc(token, "tools/call", {"name": name, "arguments": arguments}).json()
 
 
 def structured(token, name, **arguments):
@@ -561,16 +561,16 @@ def seed_ready(db, **kwargs):
     db.seed_brand(
         kit=kwargs.pop(
             "kit",
-            dict(
-                status="complete",
-                summary="Brand: Coffee House\nTagline: Warm evenings\nTone: friendly\nAudience: Neighbours\nColors: #123456\nAvoid: cheap",
-                tagline="Warm evenings",
-                tone="friendly",
-                audience="Neighbours",
-                colors=["#123456"],
-                avoid_words="cheap",
-                updated_at=STAMP,
-            ),
+            {
+                "status": "complete",
+                "summary": "Brand: Coffee House\nTagline: Warm evenings\nTone: friendly\nAudience: Neighbours\nColors: #123456\nAvoid: cheap",
+                "tagline": "Warm evenings",
+                "tone": "friendly",
+                "audience": "Neighbours",
+                "colors": ["#123456"],
+                "avoid_words": "cheap",
+                "updated_at": STAMP,
+            },
         ),
         **kwargs,
     )
@@ -863,7 +863,7 @@ def test_allowance_is_shared_between_connections_and_resets_at_utc_midnight(env,
         def now(cls, tz=None):
             return instant.astimezone(tz) if tz else instant
 
-    instant = datetime(2026, 12, 31, 23, 59, 0, tzinfo=timezone.utc)
+    instant = datetime(2026, 12, 31, 23, 59, 0, tzinfo=UTC)
     monkeypatch.setattr("app.mcp_generation.datetime", Clock, raising=False)
     seed_ready(db)
     db.set_allowance(daily_limit=1, used=0, usage_date="2026-12-31")
@@ -880,7 +880,7 @@ def test_allowance_is_shared_between_connections_and_resets_at_utc_midnight(env,
     assert len(env.providers.calls) == 1
     assert db.rows["agent_allowances"][0]["used"] == 1
 
-    instant = datetime(2027, 1, 1, 0, 0, 0, tzinfo=timezone.utc)
+    instant = datetime(2027, 1, 1, 0, 0, 0, tzinfo=UTC)
     after_midnight = structured(
         token_b, "generate_image", **{**GENERATE_ARGS, "request_id": "req-c"}
     )
@@ -1056,7 +1056,7 @@ def test_fresh_dispatched_and_pending_reservations_report_pending(env, monkeypat
         def now(cls, tz=None):
             return instant.astimezone(tz) if tz else instant
 
-    instant = datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc)
+    instant = datetime(2026, 12, 27, 12, 0, 0, tzinfo=UTC)
     monkeypatch.setattr("app.mcp_generation.datetime", Clock, raising=False)
     seed_in_flight_request(
         db,
@@ -1140,7 +1140,7 @@ def test_stale_interruption_becomes_uncertain_and_is_not_resubmitted(
         def now(cls, tz=None):
             return instant.astimezone(tz) if tz else instant
 
-    instant = datetime(2026, 12, 27, 12, 0, 0, tzinfo=timezone.utc)
+    instant = datetime(2026, 12, 27, 12, 0, 0, tzinfo=UTC)
     monkeypatch.setattr("app.mcp_generation.datetime", Clock, raising=False)
     seed_ready(db)
     db.set_allowance(daily_limit=5, used=1, usage_date="2026-12-27")
@@ -1253,7 +1253,7 @@ def test_gemini_generation_uses_shared_postprocessing_and_preset_dimensions(env)
 
 def test_generate_tool_schema_exposes_canonical_arguments(env):
     db = env.db
-    token = db.token()  # noqa: F841
+    token = db.token()
     listed = rpc(token, "tools/list").json()["result"]["tools"]
     tool = next(t for t in listed if t["name"] == "generate_image")
     schema = tool["inputSchema"]

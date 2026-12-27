@@ -118,7 +118,7 @@ def b64(data):
 
 def call(token, name, **arguments):
     return rpc(
-        token, "tools/call", dict(name=name, arguments=arguments)
+        token, "tools/call", {"name": name, "arguments": arguments}
     ).json()["result"]["structuredContent"]
 
 
@@ -128,24 +128,24 @@ def logos(monkeypatch, connections):
     monkeypatch.setattr(settings, "MCP_SIGNING_KEY", "x" * 48, raising=False)
     db = FakeDB()
     db.tables["brands"] = [
-        dict(
-            id=BRAND,
-            name="Atlas",
-            owner_user_id="owner",
-            logo_path=f"brands/{BRAND}/logo.jpg",
-            created_at=STAMP,
-            updated_at=STAMP,
-            brand_kits=None,
-        ),
-        dict(
-            id=FOREIGN,
-            name="Other",
-            owner_user_id="other",
-            logo_path=f"brands/{FOREIGN}/logo.png",
-            created_at=STAMP,
-            updated_at=STAMP,
-            brand_kits=None,
-        ),
+        {
+            "id": BRAND,
+            "name": "Atlas",
+            "owner_user_id": "owner",
+            "logo_path": f"brands/{BRAND}/logo.jpg",
+            "created_at": STAMP,
+            "updated_at": STAMP,
+            "brand_kits": None,
+        },
+        {
+            "id": FOREIGN,
+            "name": "Other",
+            "owner_user_id": "other",
+            "logo_path": f"brands/{FOREIGN}/logo.png",
+            "created_at": STAMP,
+            "updated_at": STAMP,
+            "brand_kits": None,
+        },
     ]
     prior = make_image("JPEG", (200, 200), (0, 0, 255))
     db.objects[f"brands/{BRAND}/logo.jpg"] = prior
@@ -156,15 +156,15 @@ def logos(monkeypatch, connections):
     from app.core import supabase
 
     monkeypatch.setattr(supabase, "get_service_client", lambda: db)
-    connections["writer"] = dict(
-        id="writer",
-        user_id="owner",
-        scopes=["read", "modify"],
-        revoked_at=None,
-    )
+    connections["writer"] = {
+        "id": "writer",
+        "user_id": "owner",
+        "scopes": ["read", "modify"],
+        "revoked_at": None,
+    }
     token = mcp.sign(
         ROOT + "/mcp",
-        dict(sub="owner", connection_id="writer", scopes=["read", "modify"]),
+        {"sub": "owner", "connection_id": "writer", "scopes": ["read", "modify"]},
         3600,
     )
     return SimpleNamespace(db=db, token=token, row=db.tables["brands"][0])
@@ -250,12 +250,12 @@ def test_upload_logo_requires_live_modify_grant(logos, connections):
     before = state(logos)
     modifier_tools = rpc(logos.token, "tools/list").json()["result"]["tools"]
     assert "upload_logo" in {tool["name"] for tool in modifier_tools}
-    connections["reader"] = dict(
-        id="reader", user_id="owner", scopes=["read"], revoked_at=None
-    )
+    connections["reader"] = {
+        "id": "reader", "user_id": "owner", "scopes": ["read"], "revoked_at": None
+    }
     reader = mcp.sign(
         ROOT + "/mcp",
-        dict(sub="owner", connection_id="reader", scopes=["read"]),
+        {"sub": "owner", "connection_id": "reader", "scopes": ["read"]},
         3600,
     )
     tools = rpc(reader, "tools/list").json()["result"]["tools"]
@@ -263,14 +263,14 @@ def test_upload_logo_requires_live_modify_grant(logos, connections):
     denied = rpc(
         reader,
         "tools/call",
-        dict(
-            name="upload_logo",
-            arguments=dict(
-                brand_id=BRAND,
-                expected_revision=STAMP,
-                image_base64=b64(make_image()),
-            ),
-        ),
+        {
+            "name": "upload_logo",
+            "arguments": {
+                "brand_id": BRAND,
+                "expected_revision": STAMP,
+                "image_base64": b64(make_image()),
+            },
+        },
     )
     assert "permissions" in denied.json()["error"]["message"]
     assert state(logos) == before
@@ -279,14 +279,14 @@ def test_upload_logo_requires_live_modify_grant(logos, connections):
     revoked_grant = rpc(
         logos.token,
         "tools/call",
-        dict(
-            name="upload_logo",
-            arguments=dict(
-                brand_id=BRAND,
-                expected_revision=STAMP,
-                image_base64=b64(make_image()),
-            ),
-        ),
+        {
+            "name": "upload_logo",
+            "arguments": {
+                "brand_id": BRAND,
+                "expected_revision": STAMP,
+                "image_base64": b64(make_image()),
+            },
+        },
     )
     assert "permissions" in revoked_grant.json()["error"]["message"]
     assert state(logos) == before
@@ -409,7 +409,7 @@ def test_upload_logo_replaces_logo_and_updates_revision(logos):
     finally:
         app.dependency_overrides.pop(get_current_user)
     assert new_path in web["logo_url"]
-    assert datetime.fromisoformat(web["updated_at"].replace("Z", "+00:00")) == (
+    assert datetime.fromisoformat(web["updated_at"]) == (
         datetime.fromisoformat(outcome["revision"])
     )
     assert f"brands/{BRAND}/logo.jpg" not in str(web)

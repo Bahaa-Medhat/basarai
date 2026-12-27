@@ -11,7 +11,6 @@ from app.models.brand import CreateBrandRequest, UpdateBrandRequest
 from app.models.kit import KitAnswers, ToneEnum
 from app.services.kit_writes import kit_fields
 
-
 GUIDELINES = ("tagline", "tone", "audience", "colors", "avoid_words")
 
 
