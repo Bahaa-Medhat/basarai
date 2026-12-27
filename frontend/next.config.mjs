@@ -18,9 +18,23 @@ const nextConfig = {
   images: {
     remotePatterns,
   },
+  async headers() {
+    return [{
+      source: '/connect',
+      headers: [
+        { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+        { key: 'Referrer-Policy', value: 'no-referrer' },
+      ],
+    }]
+  },
   async rewrites() {
     return {
-      beforeFiles: [],
+      beforeFiles: [
+        '/mcp',
+        '/oauth/:path*',
+        '/.well-known/oauth-authorization-server',
+        '/.well-known/oauth-protected-resource/mcp',
+      ].map(source => ({ source, destination: 'http://127.0.0.1:8000' + source })),
       afterFiles: [],
       fallback: [
         {

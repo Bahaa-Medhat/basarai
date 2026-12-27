@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.core.auth import User, get_current_user
 from app.core.supabase import get_service_client
 from app.models.kit import KitAnswers, UpsertKitRequest, KitResponse, KitStatusEnum
-from app.services.kit_summary import derive_status, derive_summary
+from app.services.kit_writes import kit_fields
 
 router = APIRouter(prefix="/brands/{brand_id}/kit", tags=["brand-kit"])
 
@@ -99,45 +99,14 @@ async def upsert_kit(
     )
     existing = existing_result.data if existing_result is not None else None
 
-    a = body.answers
-    new_status = derive_status(
-        tagline=a.tagline,
-        tone=a.tone.value if a.tone else None,
-        audience=a.audience,
-        colors=a.colors,
-        avoid_words=a.avoid_words,
-    )
-    summary = derive_summary(
-        brand_name=brand["name"],
-        tagline=a.tagline,
-        tone=a.tone.value if a.tone else None,
-        audience=a.audience,
-        colors=a.colors,
-        avoid_words=a.avoid_words,
-    )
-    now = datetime.now(timezone.utc)
-    if new_status == KitStatusEnum.complete:
-        if (
-            existing
-            and existing.get("status") == KitStatusEnum.complete.value
-            and existing.get("completed_at") is not None
-        ):
-            completed_at = existing["completed_at"]
-        else:
-            completed_at = now.isoformat()
-    else:
-        completed_at = None
-
     payload = {
         "brand_id": str(brand_id),
-        "tagline": a.tagline,
-        "tone": a.tone.value if a.tone else None,
-        "audience": a.audience,
-        "colors": a.colors,
-        "avoid_words": a.avoid_words,
-        "summary": summary,
-        "status": new_status.value,
-        "completed_at": completed_at,
+        **kit_fields(
+            brand["name"],
+            body.answers,
+            existing,
+            now=datetime.now(timezone.utc),
+        ),
     }
     result = (
         client.table("brand_kits")

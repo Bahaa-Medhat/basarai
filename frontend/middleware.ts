@@ -10,6 +10,10 @@ const isPublic = createRouteMatcher([
   '/signup(.*)',
   '/auth/(.*)',
   '/api/(.*)',
+  '/mcp',
+  '/oauth/(.*)',
+  '/.well-known/oauth-authorization-server',
+  '/.well-known/oauth-protected-resource/mcp',
 ])
 const isAuthPage = createRouteMatcher(['/login(.*)', '/signup(.*)'])
 
