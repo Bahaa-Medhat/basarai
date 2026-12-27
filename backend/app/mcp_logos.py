@@ -3,7 +3,7 @@
 import logging
 from base64 import b64decode
 from binascii import Error as BinasciiError
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -96,7 +96,7 @@ def upload_logo(user_id, connection_id, arguments):
 
     path = logo_storage_path(brand_id, ext)
     old_path = brand.get("logo_path")
-    revision = datetime.now(timezone.utc).isoformat()
+    revision = datetime.now(UTC).isoformat()
     updated = (
         client.table("brands")
         .update({"logo_path": path, "updated_at": revision})
@@ -126,14 +126,14 @@ def upload_logo(user_id, connection_id, arguments):
             ).eq("id", brand_id).eq("owner_user_id", user_id).eq(
                 "updated_at", revision
             ).execute()
-        except Exception:
+        except Exception:  # noqa: BLE001
             logger.warning("Failed to restore logo pointer for brand %s", brand_id)
         return _error("STORAGE_ERROR", "Could not store the logo. Please try again.")
 
     if old_path and old_path != path:
         try:
             bucket.remove([old_path])
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             logger.warning(f"Failed to delete old logo {old_path}: {e}")
 
     return {

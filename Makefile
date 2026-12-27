@@ -4,7 +4,7 @@ else
 SHELL := /bin/bash
 endif
 
-.PHONY: build up down logs restart shell health clean dev dev-backend dev-frontend lint test
+.PHONY: build up down logs restart shell health clean dev dev-backend dev-frontend check lint typecheck test
 
 IMAGE_NAME ?= basarai
 CONTAINER_NAME ?= basarai-app
@@ -58,9 +58,13 @@ dev:
 	@echo "  make dev-frontend"
 
 # Quality
+check: lint typecheck
 lint:
-	cd backend && ruff check .
+	cd backend && uvx --from ruff==0.17.8 ruff check --config ruff.toml .
 	cd frontend && npm run lint
+
+typecheck:
+	cd frontend && npm run typecheck
 
 test:
 	cd backend && pytest

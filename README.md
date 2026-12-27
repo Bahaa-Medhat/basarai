@@ -141,8 +141,13 @@ npm run dev
 | `make dev` | Show local dev instructions |
 | `make dev-backend` | Run backend locally |
 | `make dev-frontend` | Run frontend locally |
+| `make check` | Run all static checks: Ruff, frontend ESLint, and TypeScript |
 | `make lint` | Lint backend + frontend |
 | `make test` | Run backend tests |
+
+Run `npm ci --prefix frontend` once and have `uv` installed before running `make check`. The command runs the same checks as GitHub Actions and does not need application secrets.
+
+Installing the frontend dependencies (`npm install` from `frontend`, or `npm install --prefix frontend` from the repository root) also installs the Lefthook pre-commit hook. It runs `make check` on every commit and blocks the commit if a check fails.
 
 See [docs/docker.md](docs/docker.md) for full Docker/deployment details.
 

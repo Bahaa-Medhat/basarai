@@ -3,12 +3,13 @@ from urllib.parse import parse_qs, urlsplit
 
 import jwt
 import pytest
+from fastapi.testclient import TestClient
+from postgrest.exceptions import APIError
+
 from app import mcp
 from app.config import settings
 from app.core.auth import User, get_current_user
 from app.main import app
-from fastapi.testclient import TestClient
-from postgrest.exceptions import APIError
 
 client = TestClient(app)
 ROOT = "https://testserver"
@@ -40,19 +41,19 @@ def flow(monkeypatch):
     monkeypatch.setattr(settings, "MCP_ISSUER", ROOT)
     monkeypatch.setattr(settings, "MCP_SIGNING_KEY", "x" * 48, raising=False)
     reg = client.post(
-        "/oauth/register", json=dict(client_name="Example", redirect_uris=[CALLBACK])
+        "/oauth/register", json={"client_name": "Example", "redirect_uris": [CALLBACK]}
     )
     assert reg.status_code == 201
-    params = dict(
-        client_id=reg.json()["client_id"],
-        redirect_uri=CALLBACK,
-        response_type="code",
-        state="a&b",
-        resource=ROOT + "/mcp",
-        scope="read modify generate",
-        code_challenge_method="S256",
-        code_challenge="E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
-    )
+    params = {
+        "client_id": reg.json()["client_id"],
+        "redirect_uri": CALLBACK,
+        "response_type": "code",
+        "state": "a&b",
+        "resource": ROOT + "/mcp",
+        "scope": "read modify generate",
+        "code_challenge_method": "S256",
+        "code_challenge": "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+    }
     start = client.get("/oauth/authorize", params=params, follow_redirects=False)
     ticket = parse_qs(urlsplit(start.headers["location"]).query)["ticket"][0]
     app.dependency_overrides[get_current_user] = lambda: User(
@@ -67,16 +68,16 @@ def flow(monkeypatch):
 def test_decline_creates_no_connection(flow, connections):
     params, ticket = flow
     info = client.get("/oauth/consent", params={"ticket": ticket}).json()
-    assert info == dict(
-        client_name="Example",
-        redirect_uri=CALLBACK,
-        scopes=["read", "modify", "generate"],
-    )
-    response = client.post("/oauth/consent", json=dict(ticket=ticket, scopes=[]))
+    assert info == {
+        "client_name": "Example",
+        "redirect_uri": CALLBACK,
+        "scopes": ["read", "modify", "generate"],
+    }
+    response = client.post("/oauth/consent", json={"ticket": ticket, "scopes": []})
     assert not connections
-    assert parse_qs(urlsplit(response.json()["redirect"]).query) == dict(
-        error=["access_denied"], state=["a&b"]
-    )
+    assert parse_qs(urlsplit(response.json()["redirect"]).query) == {
+        "error": ["access_denied"], "state": ["a&b"]
+    }
     assert (
         client.get(
             "/oauth/authorize",
@@ -99,7 +100,7 @@ def connections(monkeypatch):
         def insert(self, row):
             if row["id"] in rows:
                 raise APIError(
-                    dict(code="23505", message="duplicate", details=None, hint=None)
+                    {"code": "23505", "message": "duplicate", "details": None, "hint": None}
                 )
             rows[row["id"]] = {**row, "revoked_at": None, "created_at": "2026-12-23T00:00:00Z"}
             return self
@@ -139,7 +140,7 @@ def connections(monkeypatch):
 
 def approve(flow, scope="generate"):
     params, ticket = flow
-    response = client.post("/oauth/consent", json=dict(ticket=ticket, scopes=[scope]))
+    response = client.post("/oauth/consent", json={"ticket": ticket, "scopes": [scope]})
     query = parse_qs(urlsplit(response.json()["redirect"]).query)
     return dict(
         grant_type="authorization_code",
@@ -174,7 +175,7 @@ def rpc(token, method, params=None):
     return client.post(
         "/mcp",
         headers={"Authorization": "Bearer " + token},
-        json=dict(jsonrpc="2.0", id=1, method=method, params=params or {}),
+        json={"jsonrpc": "2.0", "id": 1, "method": method, "params": params or {}},
     )
 
 
@@ -190,7 +191,7 @@ def test_initialize_and_live_authorization(bearer, connections):
     )
     assert init.json()["result"]["capabilities"]["tools"] == {}
     claims = jwt.decode(bearer, options={"verify_signature": False})
-    for change in [dict(iss="other"), dict(aud=ROOT), dict(exp=1), dict(sub="other")]:
+    for change in [{"iss": "other"}, {"aud": ROOT}, {"exp": 1}, {"sub": "other"}]:
         bad = jwt.encode(
             {**claims, **change}, settings.MCP_SIGNING_KEY, algorithm="HS256"
         )
@@ -219,7 +220,7 @@ def test_independent_tool_grants(bearer, connections, request):
 
     def call(scope, args):
         return rpc(
-            bearer, "tools/call", dict(name="test_" + scope, arguments=args)
+            bearer, "tools/call", {"name": "test_" + scope, "arguments": args}
         ).json()
 
     for scope in ("read", "modify"):
@@ -250,9 +251,9 @@ def test_streamable_http_rejects_unknown_protocol_before_dispatch(bearer, reques
             "Authorization": "Bearer " + bearer,
             "MCP-Protocol-Version": "unsupported",
         },
-        json=dict(
-            jsonrpc="2.0", id=1, method="tools/call", params={"name": "test_protocol"}
-        ),
+        json={
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "test_protocol"}
+        },
     )
     assert response.status_code == 400
     assert not calls
@@ -263,7 +264,7 @@ ACCOUNT = "/me/agent-connections"
 
 def connect_agent(params, name):
     registration = client.post(
-        "/oauth/register", json=dict(client_name=name, redirect_uris=[CALLBACK])
+        "/oauth/register", json={"client_name": name, "redirect_uris": [CALLBACK]}
     )
     params = {**params, "client_id": registration.json()["client_id"]}
     start = client.get("/oauth/authorize", params=params, follow_redirects=False)
@@ -333,29 +334,29 @@ def reader(flow, connections, monkeypatch):
     token = client.post("/oauth/token", data=approve(flow, "read")).json()[
         "access_token"
     ]
-    base = dict(
-        name="Atlas",
-        owner_user_id="owner",
-        created_at=STAMP,
-        updated_at=STAMP,
-        logo_path=None,
-        brand_kits=None,
-    )
+    base = {
+        "name": "Atlas",
+        "owner_user_id": "owner",
+        "created_at": STAMP,
+        "updated_at": STAMP,
+        "logo_path": None,
+        "brand_kits": None,
+    }
     rows = [
         dict(
             base,
             id=FIRST,
             logo_path="private/logo.png",
-            brand_kits=dict(
-                status="complete",
-                summary="Outdoor gear",
-                tone="friendly",
-                audience="Hikers",
-                colors=["#123456"],
-                tagline="Go",
-                avoid_words="cheap",
-                updated_at=STAMP,
-            ),
+            brand_kits={
+                "status": "complete",
+                "summary": "Outdoor gear",
+                "tone": "friendly",
+                "audience": "Hikers",
+                "colors": ["#123456"],
+                "tagline": "Go",
+                "avoid_words": "cheap",
+                "updated_at": STAMP,
+            },
         ),
         dict(base, id=SECOND, name="Atlas Studio"),
         dict(base, id=FOREIGN, owner_user_id="other"),
@@ -382,7 +383,7 @@ def reader(flow, connections, monkeypatch):
 
 
 def read_tool(reader, name, **arguments):
-    response = rpc(reader[0], "tools/call", dict(name=name, arguments=arguments))
+    response = rpc(reader[0], "tools/call", {"name": name, "arguments": arguments})
     assert "private/logo.png" not in response.text
     assert reader[0] not in response.text
     assert settings.MCP_SIGNING_KEY not in response.text
@@ -412,13 +413,13 @@ def test_brand_reflects_web_rename_and_logo_removal(reader):
 def test_brand_kit_reports_saved_guidelines_and_web_revision(reader):
     kit = read_tool(reader, "get_brand_kit", brand_id=FIRST)
     assert kit["revision"] == STAMP and kit["status"] == "complete"
-    assert kit["answers"] == dict(
-        tagline="Go",
-        tone="friendly",
-        audience="Hikers",
-        colors=["#123456"],
-        avoid_words="cheap",
-    )
+    assert kit["answers"] == {
+        "tagline": "Go",
+        "tone": "friendly",
+        "audience": "Hikers",
+        "colors": ["#123456"],
+        "avoid_words": "cheap",
+    }
     reader[1][0]["brand_kits"].update(
         tone="formal", updated_at="2026-03-01T00:00:00+00:00"
     )
@@ -447,7 +448,7 @@ def test_generate_without_read_cannot_discover_or_call_brand_reads(bearer, name)
     tools = rpc(bearer, "tools/list").json()["result"]["tools"]
     assert name not in {tool["name"] for tool in tools}
     arguments = {} if name == "list_brands" else {"brand_id": FIRST}
-    denied = rpc(bearer, "tools/call", dict(name=name, arguments=arguments))
+    denied = rpc(bearer, "tools/call", {"name": name, "arguments": arguments})
     assert "permissions" in denied.json()["error"]["message"]
 
 

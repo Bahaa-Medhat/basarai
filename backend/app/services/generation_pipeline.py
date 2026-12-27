@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from app.config import settings
 from app.services.error_mapping import ERROR_USER_MESSAGES, classify_provider_error
@@ -46,7 +46,7 @@ def derive_download_filename(
         return None
     completed_at = row["completed_at"]
     if isinstance(completed_at, str):
-        completed_at = datetime.fromisoformat(completed_at.replace("Z", "+00:00"))
+        completed_at = datetime.fromisoformat(completed_at)
     return build_download_filename(
         brand_name=brand_name,
         preset_identifier=row["platform_preset"],
@@ -78,7 +78,7 @@ def get_brand_kit_context(client, brand_id, brand_name: str) -> BrandContext | N
 
 
 def mark_generation_failed(client, generation_id, code: str, message: str) -> None:
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     client.table("generations").update(
         {
             "status": "failed",
@@ -185,7 +185,7 @@ async def run_generation(
                     ),
                     timeout=PROVIDER_TIMEOUT_SECONDS,
                 )
-        except asyncio.TimeoutError as exc:
+        except TimeoutError as exc:
             raise ProviderError(
                 "TIMEOUT",
                 "The request took too long to complete. Please try again.",
@@ -211,7 +211,7 @@ async def run_generation(
             {"content-type": "image/png", "upsert": "false"},
         )
 
-        now_iso = datetime.now(timezone.utc).isoformat()
+        now_iso = datetime.now(UTC).isoformat()
         updated = (
             client.table("generations")
             .update(
@@ -230,7 +230,7 @@ async def run_generation(
             client.table("provider_keys").update({"last_used_at": now_iso}).eq(
                 "id", active_key["id"]
             ).execute()
-        except Exception:
+        except Exception:  # noqa: BLE001
             logger.warning(
                 "Failed to update last_used_at for key %s (non-critical)",
                 active_key["id"],
@@ -247,7 +247,7 @@ async def run_generation(
                     .execute()
                     .data
                 )
-            except Exception:
+            except Exception:  # noqa: BLE001
                 logger.warning(
                     "Failed to re-fetch generation %s after success update",
                     generation_id,

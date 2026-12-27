@@ -1,0 +1,6 @@
+target-version = "py313"
+required-version = "==0.17.8"
+
+[lint.flake8-bugbear]
+# FastAPI reads these objects as dependency and request-parameter metadata.
+extend-immutable-calls = ["fastapi.Depends", "fastapi.File"]

@@ -44,11 +44,11 @@ async def list_generations(user_id, connection_id, arguments):
         status=None,
         cursor=query.cursor,
     )
-    return dict(
-        items=[public_item(item) for item in page.items],
-        next_cursor=page.next_cursor,
-        page_size=page.page_size,
-    )
+    return {
+        "items": [public_item(item) for item in page.items],
+        "next_cursor": page.next_cursor,
+        "page_size": page.page_size,
+    }
 
 
 class DetailQuery(BaseModel):
@@ -67,11 +67,11 @@ def preview_image(path):
         image.thumbnail((512, 512))
         output = BytesIO()
         image.save(output, "PNG")
-    return dict(
-        type="image",
-        mimeType="image/png",
-        data=b64encode(output.getvalue()).decode("ascii"),
-    )
+    return {
+        "type": "image",
+        "mimeType": "image/png",
+        "data": b64encode(output.getvalue()).decode("ascii"),
+    }
 
 
 async def get_generation(user_id, connection_id, arguments):
@@ -86,7 +86,7 @@ async def get_generation(user_id, connection_id, arguments):
         if path == f"brands/{query.brand_id}/generations/{query.generation_id}.png":
             try:
                 preview = await run_in_threadpool(preview_image, path)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 # A storage or decoder failure must not hide the saved link.
                 return data
             return mcp.ToolContent(data=data, blocks=[preview])
